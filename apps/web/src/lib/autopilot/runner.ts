@@ -22,6 +22,7 @@ import type { ContentChannel, Prisma } from '@prisma/client';
 import { runWithAiContext, setAiContext } from '@/lib/ai-usage';
 import { prisma } from '@/lib/db';
 import { writeActivityLog } from '@/lib/activity-log';
+import { alertAdmin, isAutopilotAlertReason } from '@/lib/admin-alert';
 import {
   AI_OPERATION_COST,
   InsufficientCreditsError,
@@ -214,6 +215,8 @@ async function runPolicyInAiContext(
       action: 'AUTOPILOT_RUN',
       detail: { runId: run.id, status, trigger, ...counts, error: opts.error ?? null },
     });
+    // Stopped for a reason only a human can fix: tell the admin (deduped per day by the API).
+    if (status === 'SKIPPED' && isAutopilotAlertReason(opts.error)) alertAdmin({ kind: 'autopilot_skipped', workspaceId: policy.workspaceId, userId: policy.userId, reason: opts.error });
     return { runId: run.id, ...base, status, ...counts, reason: opts.error };
   };
 

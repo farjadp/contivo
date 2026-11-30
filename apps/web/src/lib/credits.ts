@@ -11,6 +11,7 @@
  * are credits in, negative rows are consumption.
  */
 
+import { alertAdmin, LOW_BALANCE_ALERT_THRESHOLD } from '@/lib/admin-alert';
 import { prisma } from '@/lib/db';
 // Costs live in a module with no database import so client code can read them.
 import { AI_OPERATION_COST, type AiOperation } from '@/lib/credit-costs';
@@ -98,6 +99,9 @@ export async function deductCredits(
       jobId: jobId ?? null,
     },
   });
+
+  // Once per crossing, not on every charge below the line.
+  if (balanceAfter + amount >= LOW_BALANCE_ALERT_THRESHOLD && balanceAfter < LOW_BALANCE_ALERT_THRESHOLD) alertAdmin({ kind: 'low_balance', userId, balance: balanceAfter });
 
   return balanceAfter;
 }

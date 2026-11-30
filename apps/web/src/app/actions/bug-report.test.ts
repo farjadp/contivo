@@ -14,6 +14,8 @@ vi.mock('@/lib/bug-report/context', () => ctxMock);
 vi.mock('@/lib/activity-log', () => logMock);
 const afterMock = vi.hoisted(() => ({ after: vi.fn() }));
 vi.mock('next/server', () => afterMock);
+const alertMock = vi.hoisted(() => ({ notifyAdmin: vi.fn(async () => {}) }));
+vi.mock('@/lib/admin-alert', () => alertMock);
 vi.mock('@/lib/action-errors', () => ({ actionError: async (k: string) => `err:${k}` }));
 
 import { submitBugReport } from './bug-report';
@@ -138,5 +140,34 @@ describe('submitBugReport speed', () => {
     await new Promise((res) => setTimeout(res, 0));
     spy.mockRestore();
     expect(r.ok).toBe(true);
+  });
+});
+
+describe('submitBugReport admin alert', () => {
+  it('tells the admin after the response: ref and ids only, never the message', async () => {
+    afterMock.after.mockImplementation(() => {});
+    logMock.writeActivityLog.mockResolvedValue(undefined);
+    const r = await submitBugReport({ message: 'my email is a@b.c', client });
+    expect(alertMock.notifyAdmin).not.toHaveBeenCalled();
+    await afterMock.after.mock.calls[0][0]();
+    expect(alertMock.notifyAdmin).toHaveBeenCalledTimes(1);
+    expect(alertMock.notifyAdmin).toHaveBeenCalledWith({ kind: 'bug_report', ref: r.ok && r.ref, userId: 'u1', workspaceId: 'ws1' });
+  });
+
+  it('still alerts when the activity row fails to write', async () => {
+    logMock.writeActivityLog.mockRejectedValue(new Error('db'));
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await submitBugReport({ client });
+    await new Promise((res) => setTimeout(res, 0));
+    spy.mockRestore();
+    expect(alertMock.notifyAdmin).toHaveBeenCalledTimes(1);
+  });
+
+  it('no alert when the report was not saved', async () => {
+    prismaMock.bugReport.create.mockRejectedValue(new Error('connection refused'));
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await submitBugReport({ client });
+    spy.mockRestore();
+    expect(alertMock.notifyAdmin).not.toHaveBeenCalled();
   });
 });

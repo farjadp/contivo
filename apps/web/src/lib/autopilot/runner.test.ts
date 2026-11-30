@@ -29,6 +29,8 @@ vi.mock('@/lib/db', () => ({ prisma: prismaMock }));
 vi.mock('@/lib/content-engine', () => engine);
 vi.mock('./quality-gate', async (orig) => ({ ...(await orig<object>()), evaluateDraft: evaluateDraftMock }));
 vi.mock('@/lib/activity-log', () => ({ writeActivityLog: vi.fn() }));
+const alertAdminMock = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/admin-alert', async (orig) => ({ ...(await orig<object>()), alertAdmin: alertAdminMock }));
 vi.mock('@/lib/narrative/context', () => ({ pickStorylineForWorkspace: vi.fn(async () => null) }));
 vi.mock('@/lib/ai-usage', () => ({
   runWithAiContext: (_ctx: unknown, fn: () => unknown) => fn(),
@@ -312,5 +314,64 @@ describe('runner: images (B19)', () => {
     expect(result.status).toBe('SUCCEEDED');
     expect(runLog().some((e) => e.step === 'image_failed')).toBe(false);
     expect(runLog().find((e) => e.step === 'scheduled')).toMatchObject({ image: true });
+  });
+});
+
+// Farjad hears about a run that stopped for a reason only a human can fix
+// (LinkedIn sign-in ran out, credits ran out); the API dedupes per day.
+describe('runner: admin alert', () => {
+  const expectAlert = (reason: string) => {
+    expect(alertAdminMock).toHaveBeenCalledTimes(1);
+    expect(alertAdminMock).toHaveBeenCalledWith({ kind: 'autopilot_skipped', workspaceId: 'ws-1', userId: 'user-1', reason });
+  };
+
+  it('LinkedIn reconnect required → one alert', async () => {
+    prismaMock.autopilotPolicy.findUnique.mockResolvedValue(policy(false));
+    prismaMock.socialConnection.findMany.mockResolvedValue([
+      { platform: 'LINKEDIN', status: 'CONNECTED', tokenExpiresAt: new Date('2026-10-17T03:51:00Z') },
+    ]);
+    await runPolicy('agent-1', { now: new Date('2026-11-22T12:00:00.000Z') });
+    expectAlert('LINKEDIN_RECONNECT_REQUIRED');
+  });
+
+  it('out of credits at the start → one alert', async () => {
+    prismaMock.autopilotPolicy.findUnique.mockResolvedValue(policy(false));
+    vi.mocked(getCreditBalance).mockResolvedValueOnce(8);
+    await runPolicy('agent-1');
+    expectAlert(AUTOPILOT_RUN_ERROR.OUT_OF_CREDITS);
+  });
+
+  it('out of credits mid-run (checked and raced) → one alert each', async () => {
+    prismaMock.autopilotPolicy.findUnique.mockResolvedValue(policy(false));
+    vi.mocked(canAfford).mockResolvedValueOnce(false);
+    await runPolicy('agent-1');
+    expectAlert(AUTOPILOT_RUN_ERROR.OUT_OF_CREDITS_MID_RUN);
+
+    alertAdminMock.mockClear();
+    vi.mocked(chargeCredits).mockRejectedValueOnce(new InsufficientCreditsError(1, 2));
+    await runPolicy('agent-1');
+    expectAlert(AUTOPILOT_RUN_ERROR.OUT_OF_CREDITS_MID_RUN);
+  });
+
+  it('no alert for a success, a failure, or another skip', async () => {
+    prismaMock.autopilotPolicy.findUnique.mockResolvedValue(policy(false));
+    evaluateDraftMock.mockResolvedValue(APPROVED);
+    expect((await runPolicy('agent-1')).status).toBe('SUCCEEDED');
+
+    engine.ideateForWorkspace.mockRejectedValueOnce(new Error('model down'));
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await runPolicy('agent-1')).status).toBe('FAILED');
+    spy.mockRestore();
+
+    engine.loadIdeationContext.mockResolvedValueOnce({ error: 'Brand memory is missing.' });
+    expect((await runPolicy('agent-1')).status).toBe('SKIPPED');
+
+    prismaMock.socialConnection.findMany.mockResolvedValueOnce([]);
+    expect((await runPolicy('agent-1')).status).toBe('SKIPPED');
+
+    prismaMock.autopilotPolicy.findUnique.mockResolvedValueOnce({ ...policy(false), enabled: false });
+    expect((await runPolicy('agent-1')).status).toBe('SKIPPED');
+
+    expect(alertAdminMock).not.toHaveBeenCalled();
   });
 });

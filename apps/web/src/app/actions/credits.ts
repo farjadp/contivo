@@ -15,6 +15,7 @@ import { recordActivityOncePerWindow } from '@/lib/activity-log';
 import { getCreditBalance } from '@/lib/credits';
 import { CREDITS_REQUESTED_ACTION, CREDIT_REQUEST_WINDOW_HOURS } from '@/lib/credit-requests';
 import { actionError } from '@/lib/action-errors';
+import { alertAdmin } from '@/lib/admin-alert';
 
 export type RequestCreditsResult =
   | { status: 'requested' }
@@ -48,6 +49,7 @@ export async function requestMoreCredits(workspaceId: string): Promise<RequestCr
     if (!result.recorded) {
       return { status: 'already_requested', requestedAt: result.lastAt.toISOString() };
     }
+    alertAdmin({ kind: 'credit_request', userId, workspaceId, balance });
     return { status: 'requested' };
   } catch (error) {
     console.error('requestMoreCredits failed:', error);
