@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 
 import { PrismaModule } from './common/prisma/prisma.module';
+import { AdminAlertsModule } from './modules/admin-alerts/admin-alerts.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { CronModule } from './modules/cron/cron.module';
@@ -37,6 +38,7 @@ import { WorkspacesModule } from './modules/workspaces/workspaces.module';
     WorkspacesModule,
     BillingModule,
     SocialModule,
+    AdminAlertsModule,
   ],
 })
 export class AppModule {}

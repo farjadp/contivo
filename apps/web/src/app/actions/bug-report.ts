@@ -5,6 +5,7 @@ import { after } from 'next/server';
 
 import { actionError } from '@/lib/action-errors';
 import { writeActivityLog } from '@/lib/activity-log';
+import { notifyAdmin } from '@/lib/admin-alert';
 import { getSession } from '@/lib/auth';
 import { buildServerContext } from '@/lib/bug-report/context';
 import { computeFingerprint } from '@/lib/bug-report/fingerprint';
@@ -75,7 +76,10 @@ export async function submitBugReport(input: SubmitBugReportInput): Promise<Subm
         // The report is saved; this audit row is not worth the user's wait.
         const sentRef = candidate;
         afterResponse(() =>
-          writeActivityLog({ userId, workspaceId: context.workspaceId, action: 'BUG_REPORT_SENT', detail: { ref: sentRef } }),
+          Promise.all([
+            writeActivityLog({ userId, workspaceId: context.workspaceId, action: 'BUG_REPORT_SENT', detail: { ref: sentRef } }),
+            notifyAdmin({ kind: 'bug_report', ref: sentRef, userId, workspaceId: context.workspaceId }),
+          ]),
         );
         return { ok: true, ref: candidate };
       } catch (error) {

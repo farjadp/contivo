@@ -6,17 +6,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // reports success when the write failed. Prisma, the session and the log
 // writer are mocked; the dedupe SQL itself is proven against the local DB.
 
-const { prismaMock, sessionMock, recordMock, balanceMock } = vi.hoisted(() => ({
+const { prismaMock, sessionMock, recordMock, balanceMock, alertMock } = vi.hoisted(() => ({
   prismaMock: { workspace: { findUnique: vi.fn() } },
   sessionMock: vi.fn(),
   recordMock: vi.fn(),
   balanceMock: vi.fn(),
+  alertMock: vi.fn(),
 }));
 
 vi.mock('@/lib/db', () => ({ prisma: prismaMock }));
 vi.mock('@/lib/auth', () => ({ getSession: sessionMock }));
 vi.mock('@/lib/activity-log', () => ({ recordActivityOncePerWindow: recordMock }));
 vi.mock('@/lib/credits', () => ({ getCreditBalance: balanceMock }));
+vi.mock('@/lib/admin-alert', () => ({ alertAdmin: alertMock }));
 vi.mock('@/lib/action-errors', () => ({ actionError: vi.fn(async (key: string) => key) }));
 
 import { CREDITS_REQUESTED_ACTION, CREDIT_REQUEST_WINDOW_HOURS } from '@/lib/credit-requests';
@@ -105,5 +107,30 @@ describe('requestMoreCredits', () => {
 
     expect(result).toEqual({ error: 'workspaceNotFoundDot' });
     expect(prismaMock.workspace.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('alerts the admin once when the request is recorded, with ids and the balance only', async () => {
+    sessionMock.mockResolvedValue({ userId: OWNER });
+
+    await requestMoreCredits(WORKSPACE);
+
+    expect(alertMock).toHaveBeenCalledTimes(1);
+    expect(alertMock).toHaveBeenCalledWith({ kind: 'credit_request', userId: OWNER, workspaceId: WORKSPACE, balance: 4 });
+  });
+
+  it('does not alert when the request was already made, refused or failed', async () => {
+    sessionMock.mockResolvedValue({ userId: OWNER });
+    recordMock.mockResolvedValueOnce({ recorded: false, lastAt: new Date() });
+    await requestMoreCredits(WORKSPACE);
+
+    recordMock.mockRejectedValueOnce(new Error('db down'));
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await requestMoreCredits(WORKSPACE);
+    spy.mockRestore();
+
+    sessionMock.mockResolvedValue({ userId: INTRUDER });
+    await requestMoreCredits(WORKSPACE);
+
+    expect(alertMock).not.toHaveBeenCalled();
   });
 });
