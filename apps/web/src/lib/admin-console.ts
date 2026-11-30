@@ -17,6 +17,7 @@ import { listAllActivityLogs } from '@/lib/activity-log';
 import { COUNTED_COMPETITOR_WHERE } from '@/lib/competitor-counts';
 import { EXPIRY_WARNING_DAYS } from '@/lib/connection-health';
 import { PROVIDER_IDS, getProviderHealthSnapshotHydrated, sanitizeAiMessage, type ProviderHealthSnapshot } from '@/lib/ai';
+import { disabledProviders } from '@/lib/ai/chains';
 
 export type AdminSection =
   | 'overview'
@@ -834,6 +835,8 @@ export function summariseAiFailovers(events: AiProviderEventRow[]): AiTaskFailov
 export type AdminAiProviderRow = {
   provider: string;
   configured: boolean;
+  /** False when no task routes to it (Gemini by default since 30 Nov, or AI_PROVIDER_DISABLED). */
+  inChains: boolean;
   /** null when this server process could not report live health. */
   healthy: boolean | null;
   coolingDownUntil: Date | null;
@@ -883,6 +886,7 @@ export async function getAdminAiProviders(
 
   const events: AiProviderEventRow[] = eventsResult.status === 'fulfilled' ? eventsResult.value : [];
 
+  const off = disabledProviders();
   const providers: AdminAiProviderRow[] = PROVIDER_IDS.map((provider) => {
     const live = snapshot?.find((row) => row.provider === provider) ?? null;
     const failed = events.filter((e) => e.provider === provider && e.eventType === 'attempt_failed');
@@ -892,6 +896,7 @@ export async function getAdminAiProviders(
     return {
       provider,
       configured: live?.configured ?? false,
+      inChains: !off.has(provider),
       healthy: live ? live.healthy : null,
       coolingDownUntil: live?.coolingDownUntil ?? null,
       reason: live?.reason ?? null,

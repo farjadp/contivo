@@ -18,11 +18,11 @@ function flatten(value: unknown, prefix = ''): string[] {
   return Object.entries(value).flatMap(([k, v]) => flatten(v, prefix ? `${prefix}.${k}` : k));
 }
 
-const STATES = ['healthy', 'coolingDown', 'notConfigured', 'unknown'];
+const STATES = ['off', 'healthy', 'coolingDown', 'notConfigured', 'unknown'];
 
 function keysUsed(): string[] {
   const literal = Array.from(source.matchAll(/\bt\('([A-Za-z.]+)'/g), (m) => m[1]);
-  // `t(\`state.${state}\`)` expands to the four ProviderState values.
+  // `t(\`state.${state}\`)` expands to the five ProviderState values.
   expect(source).toContain('t(`state.${state}`)');
   return [...literal, ...STATES.map((s) => `state.${s}`)];
 }

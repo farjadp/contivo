@@ -172,9 +172,25 @@ describe('runAiTask chain walk', () => {
   });
 
   it('refusal → no failover', async () => {
-    const h = makeRunner({ gemini: ['refusal'] });
+    const h = makeRunner({ openai: ['refusal'] });
     const result = await h.runner.runAiTask('content_draft', text);
     expect(result).toMatchObject({ ok: false, kind: 'refusal' });
+    expect(h.anthropic.calls).toHaveLength(0);
+  });
+
+  it('Gemini is never called by default, even with a key: content goes OpenAI → Claude (P0, 30 Nov)', async () => {
+    const h = makeRunner({ openai: ['server'] });
+    const result = await h.runner.runAiTask('content_draft', text);
+    expect(result).toMatchObject({ ok: true, provider: 'anthropic', failedOver: [{ provider: 'openai', errorClass: 'server' }] });
+    expect(h.gemini.calls).toHaveLength(0);
+    expect(h.alerts.failed[0].failedOverTo).toBe('anthropic');
+  });
+
+  it('AI_GEMINI_ENABLED=true puts Gemini back first for content', async () => {
+    const h = makeRunner({ gemini: ['refusal'] }, { env: { ...allKeys, AI_GEMINI_ENABLED: 'true' } });
+    const result = await h.runner.runAiTask('content_draft', text);
+    expect(result).toMatchObject({ ok: false, kind: 'refusal' });
+    expect(h.gemini.calls).toHaveLength(1);
     expect(h.openai.calls).toHaveLength(0);
   });
 
@@ -208,7 +224,8 @@ describe('runAiTask chain walk', () => {
   });
 
   it('no key → skipped and logged once as not configured, never a failure', async () => {
-    const env = { OPENAI_KEY: 'k1', GEMINI_KEY: 'k3', NODE_ENV: 'test' };
+    // Gemini on, so the walk can skip an unconfigured Claude and reach it.
+    const env = { OPENAI_KEY: 'k1', GEMINI_KEY: 'k3', NODE_ENV: 'test', AI_GEMINI_ENABLED: 'true' };
     const h = makeRunner({ openai: ['billing'] }, { env });
     const result = await h.runner.runAiTask('competitor_judge', text);
     expect(result).toMatchObject({ ok: true, provider: 'gemini', failedOver: [{ provider: 'openai', errorClass: 'billing' }] });

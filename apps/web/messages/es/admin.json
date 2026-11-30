@@ -559,6 +559,7 @@
       "state": {
         "healthy": "Operativo",
         "coolingDown": "En enfriamiento",
+        "off": "Apagado (en ninguna cadena)",
         "notConfigured": "Sin API key",
         "unknown": "Desconocido"
       },
