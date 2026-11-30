@@ -22,6 +22,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 
 import { PrismaService } from '../../common/prisma/prisma.service';
 
+import { lapsedConnectionsWhere } from './connection-expiry';
 import { channelToPlatform } from './platforms';
 import { buildPublishPayload } from './publish-payload';
 import { SocialPublishService } from './social-publish.service';
@@ -86,6 +87,27 @@ export class SocialSchedulerService {
     }
   }
 
+  /**
+   * Every five minutes: a LinkedIn connection whose sign-in has run out is
+   * stored as EXPIRED, so nothing that reads `status` reports it as working
+   * (see connection-expiry.ts). One indexed update; idempotent; never throws.
+   * Returns how many rows moved.
+   */
+  @Cron(CronExpression.EVERY_5_MINUTES)
+  async expireLapsedConnections(now: Date = new Date()): Promise<number> {
+    try {
+      const { count } = await this.prisma.socialConnection.updateMany({
+        where: lapsedConnectionsWhere(now),
+        data: { status: 'EXPIRED' },
+      });
+      if (count > 0) this.logger.warn(`Marked ${count} connection(s) EXPIRED: sign-in ran out (no refresh token)`);
+      return count;
+    } catch (err) {
+      this.logger.error(`Could not expire lapsed connections: ${(err as Error).message}`);
+      return 0;
+    }
+  }
+
   // ─── Private ─────────────────────────────────────────────────────────────
 
   private async publishItem(item: {
@@ -136,6 +158,20 @@ export class SocialSchedulerService {
       this.logger.warn(
         `Scheduler: no default ${platform} connection for workspace=${item.workspaceId}, skipping item=${item.id}`,
       );
+      // An expired sign-in is now stored as EXPIRED (connection-expiry.ts), so
+      // it no longer matches above. Tell the user to reconnect, not to connect.
+      const expired = await this.prisma.socialConnection.findFirst({
+        where: { workspaceId: item.workspaceId, platform, status: 'EXPIRED', isDefault: true },
+        select: { id: true },
+      });
+      if (expired) {
+        await this.failItem(
+          item.id,
+          'CONNECTION_EXPIRED',
+          `The ${platform} sign-in has expired. Reconnect the account in the Connections page.`,
+        );
+        return;
+      }
       await this.failItem(
         item.id,
         'NO_CONNECTION',
