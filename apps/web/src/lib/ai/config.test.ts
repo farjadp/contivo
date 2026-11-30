@@ -1,22 +1,36 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_CHAINS, resolveChain } from './chains';
+import { DEFAULT_CHAINS, GEMINI_ENABLED_CHAINS, resolveChain } from './chains';
 import { forcedFailure, parseForceFail } from './force-fail';
 import { createModelResolver, modelFor } from './models';
 import { AI_TASKS } from './types';
 
 describe('chains', () => {
-  it('every task has a three-provider default chain', () => {
-    for (const task of AI_TASKS) expect(DEFAULT_CHAINS[task]).toHaveLength(3);
+  it('Gemini is off by default: every task is OpenAI then Claude (P0, 30 Nov)', () => {
+    for (const task of AI_TASKS) {
+      expect(DEFAULT_CHAINS[task]).toEqual(['openai', 'anthropic']);
+      expect(resolveChain(task, {}), task).toEqual(['openai', 'anthropic']);
+      expect(resolveChain(task, {}), task).not.toContain('gemini');
+    }
   });
 
-  it('OpenAI-first for discovery/judge/matrices, Gemini-first for content (Decision 2)', () => {
-    expect(resolveChain('competitor_judge', {})).toEqual(['openai', 'anthropic', 'gemini']);
-    expect(resolveChain('competitor_web_search', {})).toEqual(['openai', 'anthropic', 'gemini']);
-    expect(resolveChain('matrix_score_chart', {})).toEqual(['openai', 'anthropic', 'gemini']);
-    expect(resolveChain('content_draft', {})).toEqual(['gemini', 'openai', 'anthropic']);
-    expect(resolveChain('quality_gate', {})).toEqual(['gemini', 'openai', 'anthropic']);
-    expect(resolveChain('report_narrative', {})).toEqual(['gemini', 'openai', 'anthropic']);
+  it('only an explicit AI_GEMINI_ENABLED brings back the earlier chains', () => {
+    for (const v of ['true', '1', 'YES', ' on ']) {
+      expect(resolveChain('content_draft', { AI_GEMINI_ENABLED: v })).toEqual(['gemini', 'openai', 'anthropic']);
+    }
+    expect(resolveChain('competitor_judge', { AI_GEMINI_ENABLED: 'true' })).toEqual(['openai', 'anthropic', 'gemini']);
+    for (const v of ['', 'false', '0', 'off', 'gemini']) {
+      expect(resolveChain('content_draft', { AI_GEMINI_ENABLED: v })).toEqual(['openai', 'anthropic']);
+    }
+    for (const task of AI_TASKS) expect(GEMINI_ENABLED_CHAINS[task]).toHaveLength(3);
+  });
+
+  it('an AI_CHAIN_<TASK> that names gemini cannot sneak it back while Gemini is off', () => {
+    expect(resolveChain('content_draft', { AI_CHAIN_CONTENT_DRAFT: 'gemini,anthropic' })).toEqual(['anthropic']);
+    expect(resolveChain('content_draft', { AI_CHAIN_CONTENT_DRAFT: 'gemini,anthropic', AI_GEMINI_ENABLED: 'true' })).toEqual([
+      'gemini',
+      'anthropic',
+    ]);
   });
 
   it('AI_CHAIN_<TASK> overrides, AI_PROVIDER_DISABLED removes', () => {
@@ -24,10 +38,10 @@ describe('chains', () => {
       'anthropic',
       'openai',
     ]);
-    expect(resolveChain('content_draft', { AI_PROVIDER_DISABLED: 'gemini' })).toEqual(['openai', 'anthropic']);
     expect(
       resolveChain('competitor_judge', { AI_CHAIN_COMPETITOR_JUDGE: 'anthropic,openai', AI_PROVIDER_DISABLED: 'anthropic' }),
     ).toEqual(['openai']);
+    expect(resolveChain('content_draft', { AI_GEMINI_ENABLED: 'true', AI_PROVIDER_DISABLED: 'gemini' })).toEqual(['openai', 'anthropic']);
   });
 
   it('unknown providers in an override are ignored loudly; an all-invalid override falls back to the default', () => {

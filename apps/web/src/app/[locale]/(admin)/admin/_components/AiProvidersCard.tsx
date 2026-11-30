@@ -9,9 +9,11 @@ import { EmptyState, Panel } from './AdminUi';
   admin can grep the logs for exactly what they read here.
 */
 
-type ProviderState = 'notConfigured' | 'coolingDown' | 'healthy' | 'unknown';
+type ProviderState = 'off' | 'notConfigured' | 'coolingDown' | 'healthy' | 'unknown';
 
 function providerState(row: AdminAiProviderRow, now: Date): ProviderState {
+  // Out of every chain: its key and health do not matter to customers.
+  if (!row.inChains) return 'off';
   if (!row.configured && row.healthy !== null) return 'notConfigured';
   if (row.healthy === null) return 'unknown';
   if (!row.healthy || (row.coolingDownUntil && row.coolingDownUntil > now)) return 'coolingDown';
@@ -19,6 +21,7 @@ function providerState(row: AdminAiProviderRow, now: Date): ProviderState {
 }
 
 const STATE_TONE: Record<ProviderState, string> = {
+  off: 'text-moss-muted bg-chalk-sunk border-rule',
   healthy: 'text-moss-700 bg-chalk-sunk border-rule',
   coolingDown: 'text-red-700 bg-red-50 border-red-200',
   notConfigured: 'text-amber-700 bg-amber-50 border-amber-200',

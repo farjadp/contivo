@@ -559,6 +559,7 @@
       "state": {
         "healthy": "سالم",
         "coolingDown": "موقتاً کنار گذاشته",
+        "off": "خاموش (در هیچ زنجیره‌ای نیست)",
         "notConfigured": "کلید API ندارد",
         "unknown": "نامعلوم"
       },

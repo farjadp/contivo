@@ -1,17 +1,34 @@
 /**
  * Ordered provider chain per task (spec §Chains, Decisions 2).
  *
+ * Gemini is OFF by default (CPO P0, 30 Nov). Production ai_provider_events
+ * for 23–27 Nov held 27 Gemini failures (13× 503, 1× 429, the rest 60 s
+ * timeouts) while OpenAI and Claude were healthy, so a Gemini-first content
+ * task lost up to a minute before failing over. Every task is now
+ * OpenAI → Claude. The Gemini adapter stays; AI_GEMINI_ENABLED=true brings
+ * back the earlier chains (Gemini-first for content, last for the rest).
+ *
  * Env overrides, no code deploy needed:
- *   AI_CHAIN_<TASK>=anthropic,openai   (e.g. AI_CHAIN_COMPETITOR_JUDGE)
- *   AI_PROVIDER_DISABLED=gemini        (comma list, removed from every chain)
+ *   AI_GEMINI_ENABLED=true             (Gemini back in the chains; default off)
+ *   AI_CHAIN_<TASK>=anthropic,openai   (e.g. AI_CHAIN_COMPETITOR_JUDGE; a
+ *                                       `gemini` entry is dropped while Gemini is off)
+ *   AI_PROVIDER_DISABLED=anthropic     (comma list, removed from every chain)
  */
 
-import { PROVIDER_IDS, type AiTask, type ProviderId } from './types';
+import { AI_TASKS, PROVIDER_IDS, type AiTask, type ProviderId } from './types';
+
+const OPENAI_THEN_CLAUDE: ProviderId[] = ['openai', 'anthropic'];
+
+/** Every task, while Gemini is off (the default). */
+export const DEFAULT_CHAINS: Record<AiTask, ProviderId[]> = Object.fromEntries(
+  AI_TASKS.map((task) => [task, OPENAI_THEN_CLAUDE]),
+) as Record<AiTask, ProviderId[]>;
 
 const OPENAI_FIRST: ProviderId[] = ['openai', 'anthropic', 'gemini'];
 const GEMINI_FIRST: ProviderId[] = ['gemini', 'openai', 'anthropic'];
 
-export const DEFAULT_CHAINS: Record<AiTask, ProviderId[]> = {
+/** The chains before 30 Nov, used only when AI_GEMINI_ENABLED is set. */
+export const GEMINI_ENABLED_CHAINS: Record<AiTask, ProviderId[]> = {
   competitor_web_search: OPENAI_FIRST,
   competitor_queries: OPENAI_FIRST,
   competitor_judge: OPENAI_FIRST,
@@ -59,15 +76,22 @@ export function chainEnvName(task: AiTask): string {
   return `AI_CHAIN_${task.toUpperCase()}`;
 }
 
-export function disabledProviders(env: Env = process.env): Set<ProviderId> {
-  return new Set(parseProviderList(env.AI_PROVIDER_DISABLED, 'AI_PROVIDER_DISABLED'));
+/** AI_GEMINI_ENABLED=true|1|yes|on turns Gemini back on. Anything else, or unset: off. */
+export function geminiEnabled(env: Env = process.env): boolean {
+  return /^(1|true|yes|on)$/i.test(env.AI_GEMINI_ENABLED?.trim() ?? '');
 }
 
-/** The chain for `task` after env override and the global kill switch. May be empty. */
+export function disabledProviders(env: Env = process.env): Set<ProviderId> {
+  const disabled = new Set(parseProviderList(env.AI_PROVIDER_DISABLED, 'AI_PROVIDER_DISABLED'));
+  if (!geminiEnabled(env)) disabled.add('gemini');
+  return disabled;
+}
+
+/** The chain for `task` after env override and the kill switches. May be empty. */
 export function resolveChain(task: AiTask, env: Env = process.env): ProviderId[] {
   const envName = chainEnvName(task);
   const override = parseProviderList(env[envName], envName);
-  const base = override.length > 0 ? override : DEFAULT_CHAINS[task];
+  const base = override.length > 0 ? override : (geminiEnabled(env) ? GEMINI_ENABLED_CHAINS : DEFAULT_CHAINS)[task];
   const disabled = disabledProviders(env);
   return base.filter((provider) => !disabled.has(provider));
 }

@@ -133,6 +133,7 @@ describe('getAdminAiProviders', () => {
     expect(result.providers[0]).toEqual({
       provider: 'openai',
       configured: true,
+      inChains: true,
       healthy: false,
       coolingDownUntil: cooling,
       reason: 'billing',
@@ -141,6 +142,12 @@ describe('getAdminAiProviders', () => {
       failedAttempts: 2,
     });
     expect(result.providers[2]).toMatchObject({ provider: 'gemini', configured: false, failedAttempts: 0 });
+    // Gemini is out of every chain by default (30 Nov): the card shows it as Off.
+    expect(result.providers.map((p) => [p.provider, p.inChains])).toEqual([
+      ['openai', true],
+      ['anthropic', true],
+      ['gemini', false],
+    ]);
     expect(result.answeredBy).toEqual([
       { provider: 'anthropic', requests: 9, costUsd: 0.2 },
       { provider: 'openai', requests: 2, costUsd: 0.01 },
