@@ -81,6 +81,7 @@ import { LOCK_STORE, RedisLockStore, TokenRefreshService } from './token-refresh
     SocialConnectionsService,
     SocialPublishService,
     SocialOAuthService,
+    TelegramBotClient,
   ],
 })
 export class SocialModule {}
