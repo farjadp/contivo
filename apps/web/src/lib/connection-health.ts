@@ -10,8 +10,10 @@
  * row can read CONNECTED for weeks after the token died. This module reads
  * `tokenExpiresAt` instead, so the user hears about it before a post fails.
  *
- * Pure and clock-injected. It never writes: status changes stay with the
- * API's 401 path.
+ * Pure and clock-injected. It never writes. Since 30 Nov the API also
+ * stores EXPIRED for a lapsed LinkedIn row within five minutes
+ * (apps/api/src/modules/social/connection-expiry.ts); this module still
+ * covers that gap and the EXPIRING_SOON warning.
  */
 
 /** Warn this many days before a token runs out. */
